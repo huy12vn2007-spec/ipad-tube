@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Tube cho iPad cũ</title>
+<style>
+  body { margin: 0; font-family: -apple-system, Helvetica, Arial, sans-serif; background: #111; color: #eee; }
+  header { background: #c00; padding: 10px 14px; font-size: 20px; font-weight: bold; }
+  .wrap { padding: 12px; }
+  input[type=text] { width: 70%; font-size: 18px; padding: 8px; border: 0; border-radius: 4px; -webkit-appearance: none; }
+  button { font-size: 17px; padding: 8px 14px; border: 0; border-radius: 4px; background: #333; color: #fff; -webkit-appearance: none; margin: 2px 0; }
+  button.main { background: #c00; }
+  #player { margin: 12px 0; }
+  #player video, #player iframe { width: 100%; height: 420px; background: #000; border: 0; }
+  #status { color: #fc6; margin: 8px 0; min-height: 20px; }
+  .item { overflow: hidden; padding: 8px 0; border-bottom: 1px solid #333; }
+  .item img { float: left; width: 168px; height: 94px; margin-right: 10px; background: #222; }
+  .item .t { font-size: 16px; font-weight: bold; }
+  .item .a { font-size: 13px; color: #aaa; margin-top: 4px; }
+  .settings { margin-top: 20px; padding: 10px; background: #1c1c1c; border-radius: 4px; font-size: 14px; }
+  .settings input[type=text] { width: 60%; font-size: 15px; }
+  label { margin-right: 14px; }
+  a { color: #6af; }
+</style>
+</head>
+<body>
+<header>&#9654; Tube cho iPad cũ</header>
+<div class="wrap">
+  <div>
+    <input type="text" id="q" placeholder="Tìm video hoặc dán link YouTube">
+    <button class="main" id="goBtn">Tìm / Xem</button>
+  </div>
+  <div style="margin-top:8px">
+    Cách phát:
+    <label><input type="radio" name="mode" value="video" checked> Video trực tiếp (khuyên dùng)</label>
+    <label><input type="radio" name="mode" value="embed"> YouTube nhúng</label>
+  </div>
+  <div id="status"></div>
+  <div id="player"></div>
+  <div id="results"></div>
+
+  <div class="settings">
+    <b>Máy chủ Invidious</b> (dùng để tìm kiếm và lấy video):<br>
+    <input type="text" id="inst">
+    <button id="saveInst">Lưu</button>
+    <button id="nextInst">Thử máy chủ khác</button>
+    <div style="margin-top:6px;color:#aaa">
+      Nếu không tìm được / không phát được, bấm "Thử máy chủ khác".
+      Danh sách máy chủ còn sống: <a href="https://api.invidious.io/" target="_blank">api.invidious.io</a>
+    </div>
+  </div>
+</div>
+
+<script>
+// Viết bằng JavaScript ES5 để chạy được trên Safari iOS 9 (iPad 3).
+(function () {
+  var INSTANCES = [
+    'https://inv.nadeko.net',
+    'https://yewtu.be',
+    'https://invidious.nerdvpn.de',
+    'https://invidious.f5.si',
+    'https://inv.tux.pizza'
+  ];
+
+  function $(id) { return document.getElementById(id); }
+
+  function store(k, v) {
+    try {
+      if (v === undefined) { return window.localStorage.getItem(k); }
+      window.localStorage.setItem(k, v);
+    } catch (e) { /* chế độ riêng tư trên iOS cũ */ }
+    return null;
+  }
+
+  var instance = store('inst') || INSTANCES[0];
+  $('inst').value = instance;
+
+  function setStatus(msg) { $('status').innerHTML = msg || ''; }
+
+  function esc(s) {
+    return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+
+  function getMode() {
+    var r = document.getElementsByName('mode');
+    for (var i = 0; i < r.length; i++) { if (r[i].checked) { return r[i].value; } }
+    return 'video';
+  }
+
+  // Lấy ID video từ link hoặc chuỗi ID
+  function parseId(text) {
+    text = text.replace(/^\s+|\s+$/g, '');
+    var m = text.match(/(?:v=|youtu\.be\/|\/embed\/|\/shorts\/|\/live\/)([A-Za-z0-9_-]{11})/);
+    if (m) { return m[1]; }
+    if (/^[A-Za-z0-9_-]{11}$/.test(text)) { return text; }
+    return null;
+  }
+
+  function play(id) {
+    var p = $('player');
+    if (getMode() === 'embed') {
+      p.innerHTML = '<iframe src="https://www.youtube-nocookie.com/embed/' + id +
+        '?playsinline=1" allowfullscreen></iframe>';
+      setStatus('Đang phát bằng YouTube nhúng. Nếu màn hình đen, chọn "Video trực tiếp".');
+    } else {
+      // itag 18 = MP4 360p H.264, iPad 3 giải mã được; local=true để đi qua máy chủ Invidious
+      var src = instance + '/latest_version?id=' + id + '&itag=18&local=true';
+      p.innerHTML = '<video controls autoplay playsinline webkit-playsinline src="' + src + '"></video>';
+      var v = p.getElementsByTagName('video')[0];
+      v.addEventListener('error', function () {
+        setStatus('Không phát được qua máy chủ này. Bấm "Thử máy chủ khác" rồi chọn lại video, ' +
+          'hoặc chọn chế độ "YouTube nhúng".');
+      }, false);
+      setStatus('Đang tải video... (lần đầu có thể mất vài giây)');
+      v.addEventListener('playing', function () { setStatus(''); }, false);
+    }
+    window.scrollTo(0, 0);
+  }
+
+  function search(q) {
+    setStatus('Đang tìm "' + esc(q) + '" trên ' + esc(instance) + ' ...');
+    $('results').innerHTML = '';
+    var xhr = new XMLHttpRequest();
+    xhr.open('GET', instance + '/api/v1/search?type=video&q=' + encodeURIComponent(q), true);
+    xhr.timeout = 15000;
+    xhr.onreadystatechange = function () {
+      if (xhr.readyState !== 4) { return; }
+      if (xhr.status !== 200) {
+        setStatus('Máy chủ không trả lời (mã ' + xhr.status + '). Bấm "Thử máy chủ khác".');
+        return;
+      }
+      var data;
+      try { data = JSON.parse(xhr.responseText); } catch (e) {
+        setStatus('Máy chủ trả dữ liệu lỗi. Bấm "Thử máy chủ khác".');
+        return;
+      }
+      render(data);
+    };
+    xhr.ontimeout = function () { setStatus('Hết thời gian chờ. Bấm "Thử máy chủ khác".'); };
+    xhr.send();
+  }
+
+  function render(list) {
+    var html = '';
+    var n = 0;
+    for (var i = 0; i < list.length; i++) {
+      var v = list[i];
+      if (v.type && v.type !== 'video') { continue; }
+      n++;
+      html += '<div class="item" data-id="' + esc(v.videoId) + '">' +
+        '<img src="' + instance + '/vi/' + esc(v.videoId) + '/mqdefault.jpg">' +
+        '<div class="t">' + esc(v.title) + '</div>' +
+        '<div class="a">' + esc(v.author || '') +
+        (v.lengthSeconds ? ' · ' + fmt(v.lengthSeconds) : '') + '</div></div>';
+    }
+    $('results').innerHTML = html;
+    setStatus(n ? '' : 'Không có kết quả.');
+  }
+
+  function fmt(s) {
+    var m = Math.floor(s / 60), r = s % 60;
+    return m + ':' + (r < 10 ? '0' : '') + r;
+  }
+
+  function go() {
+    var text = $('q').value;
+    if (!text) { return; }
+    var id = parseId(text);
+    if (id) { play(id); } else { search(text); }
+  }
+
+  $('goBtn').addEventListener('click', go, false);
+  $('q').addEventListener('keydown', function (e) {
+    if (e.keyCode === 13) { $('q').blur(); go(); }
+  }, false);
+
+  $('results').addEventListener('click', function (e) {
+    var el = e.target;
+    while (el && el !== this) {
+      if (el.getAttribute && el.getAttribute('data-id')) { play(el.getAttribute('data-id')); return; }
+      el = el.parentNode;
+    }
+  }, false);
+
+  $('saveInst').addEventListener('click', function () {
+    instance = $('inst').value.replace(/\/+$/, '');
+    store('inst', instance);
+    setStatus('Đã lưu máy chủ: ' + esc(instance));
+  }, false);
+
+  $('nextInst').addEventListener('click', function () {
+    var idx = -1;
+    for (var i = 0; i < INSTANCES.length; i++) { if (INSTANCES[i] === instance) { idx = i; } }
+    instance = INSTANCES[(idx + 1) % INSTANCES.length];
+    $('inst').value = instance;
+    store('inst', instance);
+    setStatus('Đã đổi sang: ' + esc(instance) + '. Hãy tìm lại.');
+  }, false);
+
+  // Hỗ trợ mở thẳng: .../index.html#VIDEO_ID
+  if (location.hash.length > 1) {
+    var hid = parseId(location.hash.substring(1));
+    if (hid) { play(hid); }
+  }
+})();
+</script>
+</body>
+</html>
