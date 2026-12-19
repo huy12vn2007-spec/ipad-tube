@@ -34,8 +34,8 @@
   </div>
   <div style="margin-top:8px">
     Cách phát:
-    <label><input type="radio" name="mode" value="video" checked> Video trực tiếp (khuyên dùng)</label>
-    <label><input type="radio" name="mode" value="embed"> YouTube nhúng</label>
+    <label><input type="radio" name="mode" value="video"> Video trực tiếp (qua Invidious)</label>
+    <label><input type="radio" name="mode" value="embed" checked> YouTube nhúng (khuyên dùng)</label>
   </div>
   <div id="status"></div>
   <div id="player"></div>
@@ -87,7 +87,7 @@
   function getMode() {
     var r = document.getElementsByName('mode');
     for (var i = 0; i < r.length; i++) { if (r[i].checked) { return r[i].value; } }
-    return 'video';
+    return 'embed';
   }
 
   // Lấy ID video từ link hoặc chuỗi ID
@@ -104,7 +104,7 @@
     if (getMode() === 'embed') {
       p.innerHTML = '<iframe src="https://www.youtube-nocookie.com/embed/' + id +
         '?playsinline=1" allowfullscreen></iframe>';
-      setStatus('Đang phát bằng YouTube nhúng. Nếu màn hình đen, chọn "Video trực tiếp".');
+      setStatus('Bấm nút phát trên khung video. Nếu khung đen hoặc báo lỗi, thử chọn "Video trực tiếp".');
     } else {
       // itag 18 = MP4 360p H.264, iPad 3 giải mã được; local=true để đi qua máy chủ Invidious
       var src = instance + '/latest_version?id=' + id + '&itag=18&local=true';
