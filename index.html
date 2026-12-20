@@ -20,7 +20,9 @@
   .item .t { font-size: 16px; font-weight: bold; }
   .item .a { font-size: 13px; color: #aaa; margin-top: 4px; }
   .settings { margin-top: 20px; padding: 10px; background: #1c1c1c; border-radius: 4px; font-size: 14px; }
-  .settings input[type=text] { width: 60%; font-size: 15px; }
+  .server { margin-top: 10px; padding: 10px; background: #1c1c1c; border-radius: 4px; font-size: 15px; }
+  .server input[type=text] { width: 55%; font-size: 15px; }
+  select { font-size: 16px; padding: 6px; max-width: 60%; }
   label { margin-right: 14px; }
   a { color: #6af; }
 </style>
@@ -32,6 +34,19 @@
     <input type="text" id="q" placeholder="Tìm video hoặc dán link YouTube">
     <button class="main" id="goBtn">Tìm / Xem</button>
   </div>
+  <div class="server">
+    <b>Máy chủ:</b>
+    <select id="instSel"></select>
+    <button id="testInst">Kiểm tra</button>
+    <div style="margin-top:6px">
+      Hoặc dán link máy chủ khác:
+      <input type="text" id="inst" placeholder="vd: https://ten-may-chu.com" autocapitalize="off" autocorrect="off">
+      <button class="main" id="saveInst">Dùng máy chủ này</button>
+    </div>
+    <div style="margin-top:4px;color:#aaa;font-size:13px">
+      Đang dùng: <span id="curInst"></span>
+    </div>
+  </div>
   <div style="margin-top:8px">
     Cách phát:
     <label><input type="radio" name="mode" value="video"> Video trực tiếp (qua Invidious)</label>
@@ -42,14 +57,10 @@
   <div id="results"></div>
 
   <div class="settings">
-    <b>Máy chủ Invidious</b> (dùng để tìm kiếm và lấy video):<br>
-    <input type="text" id="inst">
-    <button id="saveInst">Lưu</button>
-    <button id="nextInst">Thử máy chủ khác</button>
-    <div style="margin-top:6px;color:#aaa">
-      Nếu không tìm được / không phát được, bấm "Thử máy chủ khác".
-      Danh sách máy chủ còn sống: <a href="https://api.invidious.io/" target="_blank">api.invidious.io</a>
-    </div>
+    Không tìm được video? Chọn máy chủ khác ở ô <b>Máy chủ</b> phía trên rồi bấm <b>Kiểm tra</b>,
+    hoặc dán link máy chủ bạn biết còn hoạt động rồi bấm <b>Dùng máy chủ này</b>.
+    Máy chủ bạn dán sẽ được nhớ lại trong danh sách.
+    Danh sách máy chủ Invidious: <a href="https://api.invidious.io/" target="_blank">api.invidious.io</a>
   </div>
 </div>
 
@@ -61,7 +72,12 @@
     'https://inv.tux.pizza',
     'https://inv.nadeko.net',
     'https://yewtu.be',
-    'https://invidious.nerdvpn.de'
+    'https://invidious.nerdvpn.de',
+    'https://invidious.privacydev.net',
+    'https://iv.melmac.space',
+    'https://invidious.jing.rocks',
+    'https://yt.artemislena.eu',
+    'https://invidious.materialio.us'
   ];
 
   function $(id) { return document.getElementById(id); }
@@ -74,10 +90,66 @@
     return null;
   }
 
+  // Máy chủ người dùng tự thêm (lưu lại giữa các lần mở)
+  var custom = (store('custom') || '').split('\n');
+  for (var ci = 0; ci < custom.length; ci++) {
+    if (custom[ci] && INSTANCES.indexOf(custom[ci]) < 0) { INSTANCES.unshift(custom[ci]); }
+  }
+
   var instance = store('inst') || INSTANCES[0];
-  $('inst').value = instance;
 
   function setStatus(msg) { $('status').innerHTML = msg || ''; }
+
+  // Chuẩn hoá link máy chủ: thêm https://, bỏ đường dẫn phía sau
+  function normalize(u) {
+    u = u.replace(/^\s+|\s+$/g, '');
+    if (!u) { return ''; }
+    if (!/^https?:\/\//i.test(u)) { u = 'https://' + u; }
+    var m = u.match(/^(https?:\/\/[^\/?#]+)/i);
+    return m ? m[1].toLowerCase() : '';
+  }
+
+  function fillSelect() {
+    var sel = $('instSel');
+    var html = '';
+    if (INSTANCES.indexOf(instance) < 0) { INSTANCES.unshift(instance); }
+    for (var i = 0; i < INSTANCES.length; i++) {
+      html += '<option value="' + esc(INSTANCES[i]) + '"' +
+        (INSTANCES[i] === instance ? ' selected' : '') + '>' +
+        esc(INSTANCES[i].replace(/^https?:\/\//, '')) + '</option>';
+    }
+    sel.innerHTML = html;
+    $('curInst').innerHTML = esc(instance);
+  }
+
+  function useInstance(u) {
+    instance = u;
+    store('inst', instance);
+    fillSelect();
+  }
+
+  // Thử tìm kiếm nhanh để xem máy chủ còn chạy không
+  function testInstance() {
+    var u = instance;
+    setStatus('Đang kiểm tra ' + esc(u) + ' ...');
+    var xhr = new XMLHttpRequest();
+    xhr.open('GET', u + '/api/v1/search?type=video&q=music', true);
+    xhr.timeout = 15000;
+    xhr.onreadystatechange = function () {
+      if (xhr.readyState !== 4) { return; }
+      var ok = false;
+      if (xhr.status === 200) {
+        try { ok = JSON.parse(xhr.responseText).length > 0; } catch (e) { ok = false; }
+      }
+      if (u !== instance) { return; }
+      setStatus(ok ? '&#10004; Máy chủ ' + esc(u) + ' hoạt động. Bạn có thể tìm video.'
+        : '&#10008; Máy chủ ' + esc(u) + ' không dùng được (mã ' + xhr.status + '). Chọn máy chủ khác.');
+    };
+    xhr.ontimeout = function () {
+      if (u === instance) { setStatus('&#10008; Máy chủ ' + esc(u) + ' không trả lời. Chọn máy chủ khác.'); }
+    };
+    xhr.send();
+  }
 
   function esc(s) {
     return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
@@ -111,7 +183,7 @@
       p.innerHTML = '<video controls autoplay playsinline webkit-playsinline src="' + src + '"></video>';
       var v = p.getElementsByTagName('video')[0];
       v.addEventListener('error', function () {
-        setStatus('Không phát được qua máy chủ này. Bấm "Thử máy chủ khác" rồi chọn lại video, ' +
+        setStatus('Không phát được qua máy chủ này. Chọn máy chủ khác ở ô "Máy chủ" rồi chọn lại video, ' +
           'hoặc chọn chế độ "YouTube nhúng".');
       }, false);
       setStatus('Đang tải video... (lần đầu có thể mất vài giây)');
@@ -129,17 +201,17 @@
     xhr.onreadystatechange = function () {
       if (xhr.readyState !== 4) { return; }
       if (xhr.status !== 200) {
-        setStatus('Máy chủ không trả lời (mã ' + xhr.status + '). Bấm "Thử máy chủ khác".');
+        setStatus('Máy chủ không trả lời (mã ' + xhr.status + '). Chọn máy chủ khác ở ô "Máy chủ".');
         return;
       }
       var data;
       try { data = JSON.parse(xhr.responseText); } catch (e) {
-        setStatus('Máy chủ trả dữ liệu lỗi. Bấm "Thử máy chủ khác".');
+        setStatus('Máy chủ trả dữ liệu lỗi. Chọn máy chủ khác ở ô "Máy chủ".');
         return;
       }
       render(data);
     };
-    xhr.ontimeout = function () { setStatus('Hết thời gian chờ. Bấm "Thử máy chủ khác".'); };
+    xhr.ontimeout = function () { setStatus('Hết thời gian chờ. Chọn máy chủ khác ở ô "Máy chủ".'); };
     xhr.send();
   }
 
@@ -185,19 +257,29 @@
     }
   }, false);
 
-  $('saveInst').addEventListener('click', function () {
-    instance = $('inst').value.replace(/\/+$/, '');
-    store('inst', instance);
-    setStatus('Đã lưu máy chủ: ' + esc(instance));
+  fillSelect();
+
+  $('instSel').addEventListener('change', function () {
+    useInstance(this.value);
+    testInstance();
   }, false);
 
-  $('nextInst').addEventListener('click', function () {
-    var idx = -1;
-    for (var i = 0; i < INSTANCES.length; i++) { if (INSTANCES[i] === instance) { idx = i; } }
-    instance = INSTANCES[(idx + 1) % INSTANCES.length];
-    $('inst').value = instance;
-    store('inst', instance);
-    setStatus('Đã đổi sang: ' + esc(instance) + '. Hãy tìm lại.');
+  $('testInst').addEventListener('click', testInstance, false);
+
+  $('saveInst').addEventListener('click', function () {
+    var u = normalize($('inst').value);
+    if (!u) { setStatus('Hãy dán link máy chủ vào ô trước.'); return; }
+    var list = (store('custom') || '').split('\n');
+    if (list.indexOf(u) < 0) { list.unshift(u); store('custom', list.join('\n')); }
+    if (INSTANCES.indexOf(u) < 0) { INSTANCES.unshift(u); }
+    $('inst').value = '';
+    $('inst').blur();
+    useInstance(u);
+    testInstance();
+  }, false);
+
+  $('inst').addEventListener('keydown', function (e) {
+    if (e.keyCode === 13) { $('saveInst').click(); }
   }, false);
 
   // Hỗ trợ mở thẳng: .../index.html#VIDEO_ID
