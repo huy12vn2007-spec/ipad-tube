@@ -22,7 +22,11 @@
   .settings { margin-top: 20px; padding: 10px; background: #1c1c1c; border-radius: 4px; font-size: 14px; }
   .server { margin-top: 10px; padding: 10px; background: #1c1c1c; border-radius: 4px; font-size: 15px; }
   .server input[type=text] { width: 55%; font-size: 15px; }
-  select { font-size: 16px; padding: 6px; max-width: 60%; }
+  .srv { display: block; padding: 10px; margin: 4px 0; background: #2a2a2a; border-radius: 4px; font-size: 16px; cursor: pointer; }
+  .srv.cur { background: #503; border: 1px solid #c00; }
+  .srv .st { float: right; font-size: 14px; color: #aaa; }
+  .srv .st.ok { color: #6d6; }
+  .srv .st.bad { color: #f66; }
   label { margin-right: 14px; }
   a { color: #6af; }
 </style>
@@ -35,10 +39,10 @@
     <button class="main" id="goBtn">Tìm / Xem</button>
   </div>
   <div class="server">
-    <b>Máy chủ:</b>
-    <select id="instSel"></select>
-    <button id="testInst">Kiểm tra</button>
-    <div style="margin-top:6px">
+    <b>Chọn máy chủ</b> (chạm vào một dòng):
+    <button id="testInst" style="float:right">Kiểm tra lại tất cả</button>
+    <div id="instList" style="clear:both;margin-top:8px"></div>
+    <div style="margin-top:10px">
       Hoặc dán link máy chủ khác:
       <input type="text" id="inst" placeholder="vd: https://ten-may-chu.com" autocapitalize="off" autocorrect="off">
       <button class="main" id="saveInst">Dùng máy chủ này</button>
@@ -57,7 +61,7 @@
   <div id="results"></div>
 
   <div class="settings">
-    Không tìm được video? Chọn máy chủ khác ở ô <b>Máy chủ</b> phía trên rồi bấm <b>Kiểm tra</b>,
+    Không tìm được video? Chạm vào một máy chủ có dấu <b style="color:#6d6">&#10004;</b> trong danh sách phía trên,
     hoặc dán link máy chủ bạn biết còn hoạt động rồi bấm <b>Dùng máy chủ này</b>.
     Máy chủ bạn dán sẽ được nhớ lại trong danh sách.
     Danh sách máy chủ Invidious: <a href="https://api.invidious.io/" target="_blank">api.invidious.io</a>
@@ -109,46 +113,63 @@
     return m ? m[1].toLowerCase() : '';
   }
 
-  function fillSelect() {
-    var sel = $('instSel');
-    var html = '';
+  // Trạng thái từng máy chủ: '' = chưa biết, 'wait', 'ok', 'bad'
+  var state = {};
+
+  function renderList() {
     if (INSTANCES.indexOf(instance) < 0) { INSTANCES.unshift(instance); }
+    var html = '';
     for (var i = 0; i < INSTANCES.length; i++) {
-      html += '<option value="' + esc(INSTANCES[i]) + '"' +
-        (INSTANCES[i] === instance ? ' selected' : '') + '>' +
-        esc(INSTANCES[i].replace(/^https?:\/\//, '')) + '</option>';
+      var u = INSTANCES[i];
+      var s = state[u] || '';
+      var label = s === 'ok' ? '&#10004; chạy được' : s === 'bad' ? '&#10008; không dùng được'
+        : s === 'wait' ? 'đang kiểm tra...' : '';
+      html += '<div class="srv' + (u === instance ? ' cur' : '') + '" data-url="' + esc(u) + '">' +
+        '<span class="st ' + s + '">' + label + '</span>' +
+        (u === instance ? '&#9679; ' : '') + esc(u.replace(/^https?:\/\//, '')) + '</div>';
     }
-    sel.innerHTML = html;
+    $('instList').innerHTML = html;
     $('curInst').innerHTML = esc(instance);
   }
 
   function useInstance(u) {
     instance = u;
     store('inst', instance);
-    fillSelect();
+    renderList();
+    var s = state[u];
+    setStatus('Đã chọn máy chủ ' + esc(u.replace(/^https?:\/\//, '')) +
+      (s === 'bad' ? ' (máy chủ này đang báo lỗi, có thể không tìm được).' : '. Giờ bạn có thể tìm video.'));
   }
 
-  // Thử tìm kiếm nhanh để xem máy chủ còn chạy không
-  function testInstance() {
-    var u = instance;
-    setStatus('Đang kiểm tra ' + esc(u) + ' ...');
+  // Thử tìm kiếm nhanh để xem một máy chủ còn chạy không
+  function testOne(u) {
+    state[u] = 'wait';
+    renderList();
+    var done = false;
     var xhr = new XMLHttpRequest();
     xhr.open('GET', u + '/api/v1/search?type=video&q=music', true);
     xhr.timeout = 15000;
     xhr.onreadystatechange = function () {
-      if (xhr.readyState !== 4) { return; }
+      if (xhr.readyState !== 4 || done) { return; }
+      done = true;
       var ok = false;
       if (xhr.status === 200) {
         try { ok = JSON.parse(xhr.responseText).length > 0; } catch (e) { ok = false; }
       }
-      if (u !== instance) { return; }
-      setStatus(ok ? '&#10004; Máy chủ ' + esc(u) + ' hoạt động. Bạn có thể tìm video.'
-        : '&#10008; Máy chủ ' + esc(u) + ' không dùng được (mã ' + xhr.status + '). Chọn máy chủ khác.');
+      state[u] = ok ? 'ok' : 'bad';
+      renderList();
     };
     xhr.ontimeout = function () {
-      if (u === instance) { setStatus('&#10008; Máy chủ ' + esc(u) + ' không trả lời. Chọn máy chủ khác.'); }
+      if (done) { return; }
+      done = true;
+      state[u] = 'bad';
+      renderList();
     };
     xhr.send();
+  }
+
+  function testAll() {
+    for (var i = 0; i < INSTANCES.length; i++) { testOne(INSTANCES[i]); }
   }
 
   function esc(s) {
@@ -257,14 +278,18 @@
     }
   }, false);
 
-  fillSelect();
+  renderList();
+  testAll();
 
-  $('instSel').addEventListener('change', function () {
-    useInstance(this.value);
-    testInstance();
+  $('instList').addEventListener('click', function (e) {
+    var el = e.target;
+    while (el && el !== this) {
+      if (el.getAttribute && el.getAttribute('data-url')) { useInstance(el.getAttribute('data-url')); return; }
+      el = el.parentNode;
+    }
   }, false);
 
-  $('testInst').addEventListener('click', testInstance, false);
+  $('testInst').addEventListener('click', testAll, false);
 
   $('saveInst').addEventListener('click', function () {
     var u = normalize($('inst').value);
@@ -275,7 +300,7 @@
     $('inst').value = '';
     $('inst').blur();
     useInstance(u);
-    testInstance();
+    testOne(u);
   }, false);
 
   $('inst').addEventListener('keydown', function (e) {
